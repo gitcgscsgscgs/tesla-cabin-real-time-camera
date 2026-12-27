@@ -48,7 +48,7 @@
   .btn:disabled { opacity: .55; cursor: not-allowed; }
   .btn.stop { background: var(--red); color: #190606; }
   .btn.secondary { background: var(--panel2); color: var(--text); border: 1px solid var(--line); font-weight: 550; }
-  .settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .settings { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
   .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
   .field label { color: var(--muted); font-size: 11px; letter-spacing: .4px; text-transform: uppercase; }
   select { width: 100%; min-height: 42px; padding: 8px 34px 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font-size: 14px; outline: none; }
@@ -61,6 +61,7 @@
   .dot.ok { background: var(--green); }
   .dot.warn { background: var(--amber); }
   .dot.err { background: var(--red); }
+  .camera-info { color: var(--muted); font-size: 12px; line-height: 1.6; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; word-break: break-word; }
   .hint { background: rgba(90,169,255,.07); border: 1px solid rgba(90,169,255,.18); border-radius: 12px; padding: 11px 13px; color: #b9c8d9; font-size: 12px; line-height: 1.65; }
   .hint b { color: #dfeaf5; }
   .error { display: none; background: rgba(255,107,107,.1); border: 1px solid rgba(255,107,107,.35); color: #ffc2c2; border-radius: 12px; padding: 11px 13px; font-size: 13px; line-height: 1.6; }
@@ -128,6 +129,14 @@
       </select>
     </div>
     <div class="field">
+      <label for="aspectSelect">画面比例</label>
+      <select id="aspectSelect">
+        <option value="auto" selected>原始（不指定分辨率）</option>
+        <option value="wide">16:9 宽屏</option>
+        <option value="standard">4:3</option>
+      </select>
+    </div>
+    <div class="field">
       <label for="audioSelect">车内声音</label>
       <select id="audioSelect">
         <option value="on" selected>开启 · 采集车内声音</option>
@@ -135,6 +144,8 @@
       </select>
     </div>
   </div>
+
+  <div class="camera-info" id="cameraInfo">摄像头能力：等待开启</div>
 
   <div class="status-grid">
     <div class="stat"><div class="k">连接</div><div class="v"><span class="dot" id="connDot"></span><span id="connText">等待开启</span></div></div>
@@ -145,7 +156,7 @@
   </div>
 
   <div class="hint">
-    <b>使用提示：</b>车机开启宠物模式或露营模式后再离开；保持本页面在前台，不切换页面、不锁屏。车内声音会请求麦克风权限；不想采集可在上方关闭。如果锁车后画面中断，说明车机挂起了浏览器，需要改用车外接摄像头方案。
+    <b>使用提示：</b>车机开启宠物模式或露营模式后再离开；保持本页面在前台，不切换页面、不锁屏。车内声音会请求麦克风权限；不想采集可在上方关闭。如果画面只到主驾，先检查“摄像头”下拉框和“画面比例”；浏览器只提供裁剪流时网页无法软件开广角，只能换摄像头或外接广角摄像头。如果锁车后画面中断，说明车机挂起了浏览器。
   </div>
 </main>
 
@@ -181,6 +192,7 @@
 
   let token = '';
   let preset = presets.normal;
+  let aspectMode = 'auto';
   let stream = null;
   let audioStream = null;
   let audioContext = null;
@@ -555,9 +567,15 @@
       throw new Error('当前浏览器不支持摄像头接口，请使用最新版车机浏览器');
     }
 
-    const videoConstraints = deviceId
-      ? { deviceId: { exact: deviceId } }
-      : { width: { ideal: 1280 }, height: { ideal: 960 } };
+    const videoConstraints = {};
+    if (deviceId) videoConstraints.deviceId = { exact: deviceId };
+    if (aspectMode === 'wide') {
+      videoConstraints.width = { ideal: 1920 };
+      videoConstraints.height = { ideal: 1080 };
+    } else if (aspectMode === 'standard') {
+      videoConstraints.width = { ideal: 1280 };
+      videoConstraints.height = { ideal: 960 };
+    }
 
     try {
       return await navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraints });
@@ -571,6 +589,67 @@
       }
       throw firstError;
     }
+  }
+
+  function updateCameraInfo(nextStream) {
+    const info = $('cameraInfo');
+    const track = nextStream && nextStream.getVideoTracks()[0];
+    if (!track) {
+      info.textContent = '摄像头能力：未检测到视频轨道';
+      return;
+    }
+    let settings = {};
+    let caps = {};
+    try { settings = track.getSettings ? track.getSettings() : {}; } catch (_) {}
+    try { caps = track.getCapabilities ? track.getCapabilities() : {}; } catch (_) {}
+    const label = track.label || '摄像头';
+    let text = label + ' · ' + (settings.width || '?') + '×' + (settings.height || '?');
+    if (caps.zoom && typeof caps.zoom.min === 'number') {
+      const min = caps.zoom.min;
+      const current = typeof settings.zoom === 'number' ? settings.zoom : null;
+      text += ' · zoom ' + min + '–' + caps.zoom.max;
+      if (current === null || current > min) {
+        info.textContent = text + ' · 正在切到最广视角…';
+        track.applyConstraints({ advanced: [{ zoom: min }] }).then(function () {
+          const nextSettings = track.getSettings ? track.getSettings() : {};
+          const nextInfo = $('cameraInfo');
+          if (nextInfo) {
+            nextInfo.textContent = (track.label || '摄像头') + ' · ' +
+              (nextSettings.width || '?') + '×' + (nextSettings.height || '?') +
+              ' · 已切到最广（zoom ' + (typeof nextSettings.zoom === 'number' ? nextSettings.zoom : min) + '）';
+          }
+        }).catch(function () {
+          const nextInfo = $('cameraInfo');
+          if (nextInfo) nextInfo.textContent = text + ' · 已请求最广但失败';
+        });
+        return;
+      }
+    } else {
+      text += ' · 不支持数字变焦（视角由浏览器固定）';
+    }
+    info.textContent = text;
+  }
+
+  async function restartVideo(deviceId) {
+    clearError();
+    const nextStream = await openCamera(deviceId);
+    const oldStream = stream;
+    stream = nextStream;
+    video.srcObject = nextStream;
+    await video.play().catch(function () {});
+    const newTrack = nextStream.getVideoTracks()[0];
+    if (newTrack) {
+      for (const peer of rtcPeers.values()) {
+        if (peer.videoSender) peer.videoSender.replaceTrack(newTrack).catch(function () {});
+      }
+    }
+    if (oldStream) {
+      for (const track of oldStream.getTracks()) {
+        try { track.stop(); } catch (_) {}
+      }
+    }
+    if (deviceId) currentDeviceId = deviceId;
+    updateCameraInfo(nextStream);
   }
 
   async function refreshCameraList() {
@@ -744,6 +823,7 @@
           setTimeout(resolve, 3000);
         });
       }
+      updateCameraInfo(stream);
     } catch (error) {
       const name = error && error.name ? error.name : '';
       let message = '无法打开摄像头：' + (error && error.message ? error.message : '未知错误');
@@ -858,27 +938,23 @@
   $('cameraSelect').addEventListener('change', async function (event) {
     selectedDeviceId = event.target.value || '';
     if (!running) return;
-    clearError();
     try {
-      const nextStream = await openCamera(selectedDeviceId);
-      const oldStream = stream;
-      stream = nextStream;
-      video.srcObject = nextStream;
-      await video.play().catch(function () {});
-      const newTrack = nextStream.getVideoTracks()[0];
-      if (newTrack) {
-        for (const peer of rtcPeers.values()) {
-          if (peer.videoSender) peer.videoSender.replaceTrack(newTrack).catch(function () {});
-        }
-      }
-      if (oldStream) {
-        for (const track of oldStream.getTracks()) {
-          try { track.stop(); } catch (_) {}
-        }
-      }
-      currentDeviceId = selectedDeviceId;
+      await restartVideo(selectedDeviceId);
+      await refreshCameraList();
     } catch (error) {
       showError('切换摄像头失败：' + (error && error.message ? error.message : '未知错误'));
+      await refreshCameraList();
+    }
+  });
+
+  $('aspectSelect').addEventListener('change', async function (event) {
+    aspectMode = event.target.value;
+    try { localStorage.setItem('tesla_pet_aspect', aspectMode); } catch (_) {}
+    if (!running) return;
+    try {
+      await restartVideo(selectedDeviceId || currentDeviceId);
+    } catch (error) {
+      showError('切换画面比例失败：' + (error && error.message ? error.message : '未知错误'));
       await refreshCameraList();
     }
   });
@@ -918,6 +994,11 @@
     if (savedAudio === 'on' || savedAudio === 'off') {
       audioEnabled = savedAudio === 'on';
       $('audioSelect').value = savedAudio;
+    }
+    const savedAspect = localStorage.getItem('tesla_pet_aspect');
+    if (savedAspect === 'auto' || savedAspect === 'wide' || savedAspect === 'standard') {
+      aspectMode = savedAspect;
+      $('aspectSelect').value = savedAspect;
     }
   } catch (_) {}
 })();
