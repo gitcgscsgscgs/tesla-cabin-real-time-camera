@@ -1,0 +1,926 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Tesla 车内看护 · 车机端</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0d10;
+    --panel: #15191f;
+    --panel2: #1c222b;
+    --line: #2a3340;
+    --text: #eef3f8;
+    --muted: #9aa7b6;
+    --green: #35d07f;
+    --amber: #f2b84b;
+    --red: #ff6b6b;
+    --blue: #5aa9ff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  body { display: flex; flex-direction: column; min-height: 100vh; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); background: rgba(11,13,16,.96); position: sticky; top: 0; z-index: 5; }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--blue); box-shadow: 0 0 14px rgba(90,169,255,.8); flex: 0 0 auto; }
+  .brand h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: .2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .top-actions { display: flex; align-items: center; gap: 8px; }
+  .link-btn { border: 1px solid var(--line); background: transparent; color: var(--muted); padding: 8px 11px; border-radius: 9px; font-size: 12px; cursor: pointer; }
+  .link-btn:hover { color: var(--text); border-color: #445166; }
+  main { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 16px 18px 22px; max-width: 1100px; width: 100%; margin: 0 auto; }
+  .stage { position: relative; background: #000; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; aspect-ratio: 4 / 3; max-height: 62vh; width: 100%; }
+  video { width: 100%; height: 100%; object-fit: contain; background: #000; display: block; }
+  .stage-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; background: radial-gradient(circle at 50% 35%, #1a2330, #080a0d 70%); }
+  .stage-empty .cam { width: 58px; height: 58px; border-radius: 50%; border: 1px solid #344156; display: flex; align-items: center; justify-content: center; color: var(--blue); font-size: 27px; background: rgba(90,169,255,.08); }
+  .stage-empty h2 { margin: 4px 0 0; font-size: 19px; font-weight: 600; }
+  .stage-empty p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 520px; }
+  .stage-badge { position: absolute; top: 12px; left: 12px; display: none; align-items: center; gap: 7px; background: rgba(8,10,13,.72); border: 1px solid rgba(255,255,255,.12); padding: 6px 9px; border-radius: 999px; font-size: 12px; color: #dbe7f3; backdrop-filter: blur(8px); }
+  .stage-badge.show { display: inline-flex; }
+  .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 0 rgba(53,208,127,.7); animation: pulse 1.8s infinite; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(53,208,127,.55); } 70% { box-shadow: 0 0 0 9px rgba(53,208,127,0); } 100% { box-shadow: 0 0 0 0 rgba(53,208,127,0); } }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: stretch; }
+  .btn { border: 0; border-radius: 12px; padding: 13px 18px; font-size: 15px; font-weight: 650; cursor: pointer; color: #07100c; background: var(--green); min-height: 48px; transition: filter .15s; }
+  .btn:hover { filter: brightness(1.06); }
+  .btn:disabled { opacity: .55; cursor: not-allowed; }
+  .btn.stop { background: var(--red); color: #190606; }
+  .btn.secondary { background: var(--panel2); color: var(--text); border: 1px solid var(--line); font-weight: 550; }
+  .settings { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px; }
+  .field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .field label { color: var(--muted); font-size: 11px; letter-spacing: .4px; text-transform: uppercase; }
+  select { width: 100%; min-height: 42px; padding: 8px 34px 8px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--panel2); color: var(--text); font-size: 14px; outline: none; }
+  select:focus { border-color: #4e6c91; }
+  .status-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 11px; min-width: 0; }
+  .stat .k { color: var(--muted); font-size: 10px; letter-spacing: .4px; text-transform: uppercase; margin-bottom: 5px; }
+  .stat .v { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: 0 0 auto; }
+  .dot.ok { background: var(--green); }
+  .dot.warn { background: var(--amber); }
+  .dot.err { background: var(--red); }
+  .hint { background: rgba(90,169,255,.07); border: 1px solid rgba(90,169,255,.18); border-radius: 12px; padding: 11px 13px; color: #b9c8d9; font-size: 12px; line-height: 1.65; }
+  .hint b { color: #dfeaf5; }
+  .error { display: none; background: rgba(255,107,107,.1); border: 1px solid rgba(255,107,107,.35); color: #ffc2c2; border-radius: 12px; padding: 11px 13px; font-size: 13px; line-height: 1.6; }
+  .error.show { display: block; }
+  .gate { position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; padding: 22px; background: rgba(6,8,11,.92); backdrop-filter: blur(10px); }
+  .gate.show { display: flex; }
+  .gate-card { width: 100%; max-width: 440px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 24px; box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+  .gate-card h2 { margin: 0 0 8px; font-size: 20px; }
+  .gate-card p { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.65; }
+  .gate-card input { width: 100%; min-height: 46px; border-radius: 11px; border: 1px solid var(--line); background: #0f1318; color: var(--text); padding: 10px 12px; font-size: 15px; outline: none; letter-spacing: .4px; }
+  .gate-card input:focus { border-color: #4e6c91; }
+  .gate-card .btn { width: 100%; margin-top: 12px; }
+  @media (max-width: 720px) {
+    .status-grid { grid-template-columns: 1fr 1fr; }
+    .settings { grid-template-columns: 1fr; }
+    .stage { aspect-ratio: 3 / 4; max-height: 58vh; }
+    .brand small { display: none; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-dot"></span>
+    <div>
+      <h1>Tesla 车内看护 · 车机端</h1>
+      <small>驻车状态使用 · 画面仅用于您自己的手机查看</small>
+    </div>
+  </div>
+  <div class="top-actions">
+    <button class="link-btn" id="changeTokenBtn" type="button">更换口令</button>
+  </div>
+</header>
+
+<main>
+  <div class="stage">
+    <video id="video" playsinline autoplay muted></video>
+    <div class="stage-empty" id="stageEmpty">
+      <div class="cam">●</div>
+      <h2>车内摄像头尚未开启</h2>
+      <p>点击下方按钮，允许浏览器使用摄像头。开启后请保持本页面在前台，并让车机屏幕保持常亮。</p>
+    </div>
+    <div class="stage-badge" id="stageBadge"><span class="pulse"></span><span id="stageBadgeText">推流中</span></div>
+  </div>
+
+  <div class="error" id="errorBox"></div>
+
+  <div class="controls">
+    <button class="btn" id="startBtn" type="button">开启摄像头并开始推流</button>
+    <button class="btn secondary" id="reconnectBtn" type="button">重新连接</button>
+  </div>
+
+  <div class="settings">
+    <div class="field">
+      <label for="cameraSelect">摄像头</label>
+      <select id="cameraSelect"><option value="">默认摄像头</option></select>
+    </div>
+    <div class="field">
+      <label for="qualitySelect">清晰度 / 帧率</label>
+      <select id="qualitySelect">
+        <option value="smooth">流畅优先 · 640px / 8fps</option>
+        <option value="low">省流量 · 640px / 2fps</option>
+        <option value="normal" selected>标准 · 960px / 3fps</option>
+        <option value="high">高清 · 1280px / 4fps</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="audioSelect">车内声音</label>
+      <select id="audioSelect">
+        <option value="on" selected>开启 · 采集车内声音</option>
+        <option value="off">关闭</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="status-grid">
+    <div class="stat"><div class="k">连接</div><div class="v"><span class="dot" id="connDot"></span><span id="connText">等待开启</span></div></div>
+    <div class="stat"><div class="k">观看端</div><div class="v"><span class="dot" id="viewDot"></span><span id="viewText">0</span></div></div>
+    <div class="stat"><div class="k">声音</div><div class="v"><span class="dot" id="audioDot"></span><span id="audioText">未开启</span></div></div>
+    <div class="stat"><div class="k">发送数据</div><div class="v" id="bytesText">0 MB</div></div>
+    <div class="stat"><div class="k">屏幕常亮</div><div class="v" id="wakeText">未申请</div></div>
+  </div>
+
+  <div class="hint">
+    <b>使用提示：</b>车机开启宠物模式或露营模式后再离开；保持本页面在前台，不切换页面、不锁屏。车内声音会请求麦克风权限；不想采集可在上方关闭。如果锁车后画面中断，说明车机挂起了浏览器，需要改用车外接摄像头方案。
+  </div>
+</main>
+
+<div class="gate" id="gate">
+  <form class="gate-card" id="tokenForm" autocomplete="off">
+    <h2>输入访问口令</h2>
+    <p>口令只保存在本机浏览器。请使用创建者给你的完整链接打开，或在这里输入口令。</p>
+    <input id="tokenInput" type="password" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="访问口令">
+    <button class="btn" type="submit">进入车机端</button>
+  </form>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  if (location.protocol !== 'https:') {
+    location.replace('https://' + location.host + location.pathname + location.search + location.hash);
+    return;
+  }
+
+  const TOKEN_KEY = 'tesla_pet_token';
+  const $ = (id) => document.getElementById(id);
+  const video = $('video');
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', { alpha: false });
+
+  const presets = {
+    smooth: { max: 640, fps: 8, quality: 0.5 },
+    low: { max: 640, fps: 2, quality: 0.55 },
+    normal: { max: 960, fps: 3, quality: 0.65 },
+    high: { max: 1280, fps: 4, quality: 0.75 }
+  };
+
+  let token = '';
+  let preset = presets.normal;
+  let stream = null;
+  let audioStream = null;
+  let audioContext = null;
+  let audioSourceNode = null;
+  let audioProcessor = null;
+  let audioMuteGain = null;
+  let audioActive = false;
+  let audioEnabled = true;
+  const AUDIO_SAMPLE_RATE = 16000;
+  let running = false;
+  let ws = null;
+  let reconnectTimer = null;
+  let retryCount = 0;
+  let frameTimer = null;
+  let sending = false;
+  let bytesSent = 0;
+  let framesSent = 0;
+  let viewerCount = 0;
+  let statsTimer = null;
+  let statsLastAt = 0;
+  let statsLastFrames = 0;
+  let wakeLock = null;
+  let selectedDeviceId = '';
+  let currentDeviceId = '';
+  let iceServers = [];
+  let rtcPeers = new Map();
+  let rtcActive = false;
+
+  function readToken() {
+    const fromHash = new URLSearchParams(location.hash.replace(/^#/, '')).get('k');
+    if (fromHash) {
+      try { localStorage.setItem(TOKEN_KEY, fromHash); } catch (_) {}
+      return fromHash.trim();
+    }
+    try { return (localStorage.getItem(TOKEN_KEY) || '').trim(); } catch (_) { return ''; }
+  }
+
+  function showError(message) {
+    const box = $('errorBox');
+    box.textContent = message;
+    box.classList.add('show');
+  }
+
+  function clearError() {
+    $('errorBox').classList.remove('show');
+    $('errorBox').textContent = '';
+  }
+
+  function setConn(text, cls) {
+    $('connText').textContent = text;
+    $('connDot').className = 'dot' + (cls ? ' ' + cls : '');
+  }
+
+  function setViewers(count) {
+    const n = Number(count) || 0;
+    viewerCount = n;
+    $('viewText').textContent = String(n);
+    $('viewDot').className = 'dot' + (n > 0 ? ' ok' : '');
+    if (running) $('stageBadgeText').textContent = n > 0 ? (rtcActive ? 'WebRTC 推流中' : '推流中') : '等待观看';
+  }
+
+  function setWake(text) {
+    $('wakeText').textContent = text;
+  }
+
+  function setAudio(text, cls) {
+    $('audioText').textContent = text;
+    $('audioDot').className = 'dot' + (cls ? ' ' + cls : '');
+  }
+
+  function updateStats() {
+    const mb = bytesSent / (1024 * 1024);
+    const now = performance.now();
+    const elapsed = statsLastAt ? (now - statsLastAt) / 1000 : 0;
+    const fps = elapsed > 0 ? (framesSent - statsLastFrames) / elapsed : 0;
+    statsLastAt = now;
+    statsLastFrames = framesSent;
+    $('bytesText').textContent = (mb < 10 ? mb.toFixed(2) : mb.toFixed(1)) + ' MB · ' + (rtcActive ? 'WebRTC' : fps.toFixed(1) + ' fps');
+  }
+
+  function stopCameraTracks() {
+    if (stream) {
+      for (const track of stream.getTracks()) {
+        try { track.stop(); } catch (_) {}
+      }
+    }
+    stream = null;
+  }
+
+  function stopAudio() {
+    audioActive = false;
+    if (audioProcessor) {
+      audioProcessor.onaudioprocess = null;
+      try { audioProcessor.disconnect(); } catch (_) {}
+      audioProcessor = null;
+    }
+    if (audioSourceNode) {
+      try { audioSourceNode.disconnect(); } catch (_) {}
+      audioSourceNode = null;
+    }
+    if (audioMuteGain) {
+      try { audioMuteGain.disconnect(); } catch (_) {}
+      audioMuteGain = null;
+    }
+    if (audioStream) {
+      for (const track of audioStream.getTracks()) {
+        try { track.stop(); } catch (_) {}
+      }
+      audioStream = null;
+    }
+    if (audioContext) {
+      try { audioContext.close(); } catch (_) {}
+      audioContext = null;
+    }
+    setAudio('未开启', '');
+  }
+
+  function downsampleTo16k(input, inputRate) {
+    if (inputRate === AUDIO_SAMPLE_RATE) return input;
+    const ratio = inputRate / AUDIO_SAMPLE_RATE;
+    const length = Math.max(1, Math.round(input.length / ratio));
+    const output = new Float32Array(length);
+    for (let i = 0; i < length; i += 1) {
+      const start = Math.floor(i * ratio);
+      const end = Math.min(input.length, Math.floor((i + 1) * ratio));
+      let sum = 0;
+      const count = end - start;
+      for (let j = start; j < end; j += 1) sum += input[j];
+      output[i] = count > 0 ? sum / count : input[Math.min(start, input.length - 1)];
+    }
+    return output;
+  }
+
+  function pcm16ToBase64(samples) {
+    const bytes = new Uint8Array(samples.length * 2);
+    const view = new DataView(bytes.buffer);
+    for (let i = 0; i < samples.length; i += 1) {
+      let sample = samples[i];
+      if (sample < -1) sample = -1;
+      else if (sample > 1) sample = 1;
+      view.setInt16(i * 2, sample < 0 ? sample * 0x8000 : sample * 0x7fff, true);
+    }
+    let binary = '';
+    const chunkSize = 0x8000;
+    for (let i = 0; i < bytes.length; i += chunkSize) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + chunkSize));
+    }
+    return btoa(binary);
+  }
+
+  async function startAudio() {
+    if (!audioEnabled || audioActive || audioContext) return;
+    setAudio('开启中…', 'warn');
+    try {
+      try {
+        audioStream = await navigator.mediaDevices.getUserMedia({
+          audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+          video: false
+        });
+      } catch (_) {
+        audioStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
+      }
+    } catch (error) {
+      setAudio('不可用', 'err');
+      showError('无法打开麦克风：' + (error && error.message ? error.message : '未知错误'));
+      return;
+    }
+
+    try {
+      const AudioCtor = window.AudioContext || window.webkitAudioContext;
+      if (!AudioCtor) throw new Error('当前浏览器不支持音频采集');
+      let context;
+      try {
+        context = new AudioCtor({ sampleRate: AUDIO_SAMPLE_RATE });
+      } catch (_) {
+        context = new AudioCtor();
+      }
+      audioContext = context;
+      await context.resume();
+
+      const source = context.createMediaStreamSource(audioStream);
+      const processor = context.createScriptProcessor(4096, 1, 1);
+      const mute = context.createGain();
+      mute.gain.value = 0;
+
+      source.connect(processor);
+      processor.connect(mute);
+      mute.connect(context.destination);
+
+      audioSourceNode = source;
+      audioProcessor = processor;
+      audioMuteGain = mute;
+
+      processor.onaudioprocess = function (event) {
+        if (!running || !audioActive || viewerCount <= 0) return;
+        if (!ws || ws.readyState !== WebSocket.OPEN) return;
+        if (ws.bufferedAmount > 2 * 1024 * 1024) return;
+
+        const input = event.inputBuffer.getChannelData(0);
+        const samples = downsampleTo16k(input, context.sampleRate);
+        if (!samples.length) return;
+        try {
+          const base64 = pcm16ToBase64(samples);
+          ws.send('A' + base64);
+          bytesSent += base64.length + 1;
+        } catch (_) {}
+      };
+
+      audioActive = true;
+      setAudio('已开启', 'ok');
+    } catch (error) {
+      stopAudio();
+      setAudio('开启失败', 'err');
+      showError('开启声音失败：' + (error && error.message ? error.message : '未知错误'));
+    }
+  }
+
+  function scheduleReconnect() {
+    if (!running || reconnectTimer) return;
+    retryCount += 1;
+    const delay = Math.min(10000, 1000 * Math.pow(1.6, Math.min(retryCount, 6)));
+    reconnectTimer = setTimeout(function () {
+      reconnectTimer = null;
+      connectSocket();
+    }, delay);
+  }
+
+  function connectSocket() {
+    if (!running) return;
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const socket = new WebSocket(proto + '://' + location.host + '/ws?role=car', ['pet-v1', token]);
+    ws = socket;
+    socket.binaryType = 'arraybuffer';
+
+    socket.onopen = function () {
+      if (ws !== socket) return;
+      retryCount = 0;
+      setConn('已连接', 'ok');
+      clearError();
+    };
+
+    socket.onmessage = function (event) {
+      if (ws !== socket || typeof event.data !== 'string') return;
+      let message;
+      try { message = JSON.parse(event.data); } catch (_) { return; }
+      if (message.type === 'ready' || message.type === 'viewers') {
+        setViewers(message.type === 'ready' ? message.viewers : message.count);
+      } else if (message.type === 'rtc-request') {
+        handleRtcRequest(message.viewerId);
+      } else if (message.type === 'rtc-answer') {
+        handleRtcAnswer(message.viewerId, message.sdp);
+      } else if (message.type === 'rtc-ice') {
+        handleRtcIce(message.viewerId, message.candidate);
+      } else if (message.type === 'rtc-leave') {
+        closeRtcPeer(message.viewerId);
+      } else if (message.type === 'replaced') {
+        running = false;
+        stopStreaming();
+        setConn('已被另一车机端接管', 'warn');
+      }
+    };
+
+    socket.onclose = function (event) {
+      if (ws !== socket) return;
+      ws = null;
+      closeAllRtcPeers();
+      if (!running) return;
+      if (event.code === 4000) {
+        running = false;
+        stopStreaming();
+        setConn('已被另一车机端接管', 'warn');
+        return;
+      }
+      setConn('断开，正在重连…', 'warn');
+      scheduleReconnect();
+    };
+
+    socket.onerror = function () {
+      if (ws === socket && running) setConn('连接失败', 'err');
+    };
+  }
+
+  function disconnectSocket() {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (ws) {
+      const old = ws;
+      ws = null;
+      try { old.close(1000, 'stopped'); } catch (_) {}
+    }
+    retryCount = 0;
+  }
+
+  function resizeCanvasIfNeeded() {
+    if (!video.videoWidth || !video.videoHeight) return false;
+    const scale = Math.min(1, preset.max / Math.max(video.videoWidth, video.videoHeight));
+    const width = Math.max(2, Math.round(video.videoWidth * scale));
+    const height = Math.max(2, Math.round(video.videoHeight * scale));
+    if (canvas.width !== width) canvas.width = width;
+    if (canvas.height !== height) canvas.height = height;
+    return true;
+  }
+
+  function scheduleFrame(delay) {
+    if (!running) return;
+    if (frameTimer) clearTimeout(frameTimer);
+    const interval = Math.max(100, Math.floor(1000 / preset.fps));
+    const wait = typeof delay === 'number' ? Math.max(10, delay) : interval;
+    frameTimer = setTimeout(captureFrame, wait);
+  }
+
+  function captureFrame() {
+    if (!running) return;
+    if (rtcActive || viewerCount <= 0 || sending || !ws || ws.readyState !== WebSocket.OPEN) {
+      scheduleFrame();
+      return;
+    }
+    if (!resizeCanvasIfNeeded()) {
+      scheduleFrame();
+      return;
+    }
+    if (ws.bufferedAmount > 1024 * 1024) {
+      scheduleFrame();
+      return;
+    }
+
+    sending = true;
+    const startedAt = performance.now();
+    try {
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      canvas.toBlob(function (blob) {
+        const elapsed = performance.now() - startedAt;
+        sending = false;
+        if (blob && running && ws && ws.readyState === WebSocket.OPEN) {
+          try {
+            ws.send(blob);
+            bytesSent += blob.size;
+            framesSent += 1;
+          } catch (_) {}
+        }
+        const interval = Math.max(100, Math.floor(1000 / preset.fps));
+        scheduleFrame(interval - elapsed);
+      }, 'image/jpeg', preset.quality);
+    } catch (_) {
+      sending = false;
+      scheduleFrame();
+    }
+  }
+
+  async function acquireWakeLock() {
+    if (!('wakeLock' in navigator)) {
+      setWake('浏览器不支持');
+      return;
+    }
+    try {
+      wakeLock = await navigator.wakeLock.request('screen');
+      setWake('已保持');
+      wakeLock.addEventListener('release', function () {
+        if (running) setWake('已释放');
+      });
+    } catch (_) {
+      setWake('申请失败');
+    }
+  }
+
+  async function openCamera(deviceId) {
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('当前浏览器不支持摄像头接口，请使用最新版车机浏览器');
+    }
+
+    const videoConstraints = deviceId
+      ? { deviceId: { exact: deviceId } }
+      : { width: { ideal: 1280 }, height: { ideal: 960 } };
+
+    try {
+      return await navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraints });
+    } catch (firstError) {
+      if (!deviceId) {
+        try {
+          return await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+        } catch (_) {
+          throw firstError;
+        }
+      }
+      throw firstError;
+    }
+  }
+
+  async function refreshCameraList() {
+    const select = $('cameraSelect');
+    let devices = [];
+    try {
+      const all = await navigator.mediaDevices.enumerateDevices();
+      devices = all.filter(function (device) { return device.kind === 'videoinput'; });
+    } catch (_) {}
+
+    if (!devices.length) {
+      select.innerHTML = '<option value="">默认摄像头</option>';
+      select.disabled = true;
+      return;
+    }
+
+    const activeTrack = stream && stream.getVideoTracks()[0];
+    if (activeTrack) {
+      const settings = activeTrack.getSettings ? activeTrack.getSettings() : {};
+      if (settings.deviceId) currentDeviceId = settings.deviceId;
+    }
+
+    select.innerHTML = '';
+    devices.forEach(function (device, index) {
+      const option = document.createElement('option');
+      option.value = device.deviceId || '';
+      option.textContent = device.label || ('摄像头 ' + (index + 1));
+      if (device.deviceId && device.deviceId === currentDeviceId) option.selected = true;
+      select.appendChild(option);
+    });
+    select.disabled = false;
+
+    if (devices.length === 1) {
+      selectedDeviceId = devices[0].deviceId || '';
+    }
+  }
+
+  async function loadIceServers() {
+    try {
+      const response = await fetch('/ice', {
+        method: 'GET',
+        headers: { 'X-Pet-Token': token },
+        cache: 'no-store'
+      });
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      const data = await response.json();
+      if (data && Array.isArray(data.iceServers) && data.iceServers.length) {
+        iceServers = data.iceServers;
+        return;
+      }
+    } catch (_) {}
+    iceServers = [{ urls: 'stun:' + location.hostname + ':3478' }];
+  }
+
+  function sendWSJson(payload) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    try { ws.send(JSON.stringify(payload)); } catch (_) {}
+  }
+
+  function closeRtcPeer(viewerId) {
+    const peer = rtcPeers.get(viewerId);
+    if (!peer) return;
+    rtcPeers.delete(viewerId);
+    try {
+      peer.pc.onicecandidate = null;
+      peer.pc.onconnectionstatechange = null;
+      peer.pc.close();
+    } catch (_) {}
+    updateRtcActive();
+  }
+
+  function closeAllRtcPeers() {
+    for (const viewerId of Array.from(rtcPeers.keys())) {
+      closeRtcPeer(viewerId);
+    }
+  }
+
+  function updateRtcActive() {
+    let active = false;
+    for (const peer of rtcPeers.values()) {
+      if (peer.connected) {
+        active = true;
+        break;
+      }
+    }
+    if (active === rtcActive) return;
+    rtcActive = active;
+    if (running) {
+      $('stageBadgeText').textContent = viewerCount > 0
+        ? (rtcActive ? 'WebRTC 推流中' : '推流中')
+        : '等待观看';
+    }
+  }
+
+  async function handleRtcRequest(viewerId) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    if (!stream || !stream.getVideoTracks().length) return;
+    if (typeof RTCPeerConnection === 'undefined') return;
+    closeRtcPeer(viewerId);
+    const pc = new RTCPeerConnection({ iceServers: iceServers });
+    const peer = { pc: pc, videoSender: null, connected: false, remoteReady: false, pendingCandidates: [] };
+    rtcPeers.set(viewerId, peer);
+    try {
+      peer.videoSender = pc.addTrack(stream.getVideoTracks()[0], stream);
+    } catch (_) {
+      closeRtcPeer(viewerId);
+      return;
+    }
+    pc.onicecandidate = function (event) {
+      if (!event.candidate) return;
+      const candidate = event.candidate.toJSON ? event.candidate.toJSON() : event.candidate;
+      sendWSJson({ type: 'rtc-ice', viewerId: viewerId, candidate: candidate });
+    };
+    pc.onconnectionstatechange = function () {
+      if (pc.connectionState === 'connected') {
+        peer.connected = true;
+        updateRtcActive();
+      } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+        closeRtcPeer(viewerId);
+      } else {
+        peer.connected = false;
+        updateRtcActive();
+      }
+    };
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      sendWSJson({ type: 'rtc-offer', viewerId: viewerId, sdp: pc.localDescription });
+    } catch (_) {
+      closeRtcPeer(viewerId);
+    }
+  }
+
+  async function handleRtcAnswer(viewerId, sdp) {
+    const peer = rtcPeers.get(viewerId);
+    if (!peer) return;
+    try {
+      await peer.pc.setRemoteDescription(sdp);
+      peer.remoteReady = true;
+      for (const candidate of peer.pendingCandidates) {
+        try { await peer.pc.addIceCandidate(candidate); } catch (_) {}
+      }
+      peer.pendingCandidates = [];
+    } catch (_) {}
+  }
+
+  function handleRtcIce(viewerId, candidate) {
+    const peer = rtcPeers.get(viewerId);
+    if (!peer || !candidate) return;
+    if (peer.remoteReady) {
+      peer.pc.addIceCandidate(candidate).catch(function () {});
+    } else {
+      peer.pendingCandidates.push(candidate);
+    }
+  }
+
+  async function startStreaming() {
+    if (running) return;
+    clearError();
+    $('startBtn').disabled = true;
+    $('startBtn').textContent = '正在打开摄像头…';
+    setConn('正在打开摄像头…', 'warn');
+
+    try {
+      stream = await openCamera(selectedDeviceId || currentDeviceId);
+      video.srcObject = stream;
+      await video.play().catch(function () {});
+      if (video.readyState < 1) {
+        await new Promise(function (resolve) {
+          video.addEventListener('loadedmetadata', resolve, { once: true });
+          setTimeout(resolve, 3000);
+        });
+      }
+    } catch (error) {
+      const name = error && error.name ? error.name : '';
+      let message = '无法打开摄像头：' + (error && error.message ? error.message : '未知错误');
+      if (name === 'NotAllowedError' || name === 'SecurityError') {
+        message = '摄像头权限被拒绝。请在浏览器设置中允许本站使用摄像头，然后重试。';
+      } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
+        message = '没有找到可用的车内摄像头。';
+      } else if (name === 'NotReadableError') {
+        message = '摄像头被占用或无法读取，请关闭其他使用摄像头的页面后重试。';
+      }
+      showError(message);
+      setConn('摄像头未开启', 'err');
+      $('startBtn').disabled = false;
+      $('startBtn').textContent = '开启摄像头并开始推流';
+      stopCameraTracks();
+      return;
+    }
+
+    running = true;
+    closeAllRtcPeers();
+    rtcActive = false;
+    bytesSent = 0;
+    framesSent = 0;
+    statsLastAt = performance.now();
+    statsLastFrames = 0;
+    setViewers(0);
+    updateStats();
+    $('stageEmpty').style.display = 'none';
+    $('stageBadge').classList.add('show');
+    $('startBtn').textContent = '停止推流';
+    $('startBtn').classList.add('stop');
+
+    await refreshCameraList();
+    if (audioEnabled) {
+      $('startBtn').textContent = '正在开启声音…';
+      await startAudio();
+    } else {
+      setAudio('未开启', '');
+    }
+    $('startBtn').disabled = false;
+    $('startBtn').textContent = '停止推流';
+    await acquireWakeLock();
+    await loadIceServers();
+    connectSocket();
+    if (statsTimer) clearInterval(statsTimer);
+    statsTimer = setInterval(updateStats, 1000);
+    scheduleFrame();
+  }
+
+  function stopStreaming() {
+    running = false;
+    if (frameTimer) {
+      clearTimeout(frameTimer);
+      frameTimer = null;
+    }
+    if (statsTimer) {
+      clearInterval(statsTimer);
+      statsTimer = null;
+    }
+    closeAllRtcPeers();
+    disconnectSocket();
+    stopAudio();
+    stopCameraTracks();
+    video.srcObject = null;
+    $('stageEmpty').style.display = 'flex';
+    $('stageBadge').classList.remove('show');
+    $('startBtn').disabled = false;
+    $('startBtn').textContent = '开启摄像头并开始推流';
+    $('startBtn').classList.remove('stop');
+    setConn('已停止', '');
+    setViewers(0);
+    if (wakeLock) {
+      try { wakeLock.release(); } catch (_) {}
+      wakeLock = null;
+    }
+    setWake('未申请');
+    setConn('等待开启', '');
+  }
+
+  $('startBtn').addEventListener('click', function () {
+    if (running) {
+      stopStreaming();
+    } else {
+      startStreaming();
+    }
+  });
+
+  $('reconnectBtn').addEventListener('click', function () {
+    if (!running) return;
+    connectSocket();
+  });
+
+  $('qualitySelect').addEventListener('change', function (event) {
+    preset = presets[event.target.value] || presets.normal;
+    try { localStorage.setItem('tesla_pet_quality', event.target.value); } catch (_) {}
+  });
+
+  $('audioSelect').addEventListener('change', async function (event) {
+    audioEnabled = event.target.value === 'on';
+    try { localStorage.setItem('tesla_pet_audio', event.target.value); } catch (_) {}
+    if (!running) {
+      setAudio('未开启', '');
+      return;
+    }
+    if (audioEnabled) {
+      await startAudio();
+    } else {
+      stopAudio();
+    }
+  });
+
+  $('cameraSelect').addEventListener('change', async function (event) {
+    selectedDeviceId = event.target.value || '';
+    if (!running) return;
+    clearError();
+    try {
+      const nextStream = await openCamera(selectedDeviceId);
+      const oldStream = stream;
+      stream = nextStream;
+      video.srcObject = nextStream;
+      await video.play().catch(function () {});
+      const newTrack = nextStream.getVideoTracks()[0];
+      if (newTrack) {
+        for (const peer of rtcPeers.values()) {
+          if (peer.videoSender) peer.videoSender.replaceTrack(newTrack).catch(function () {});
+        }
+      }
+      if (oldStream) {
+        for (const track of oldStream.getTracks()) {
+          try { track.stop(); } catch (_) {}
+        }
+      }
+      currentDeviceId = selectedDeviceId;
+    } catch (error) {
+      showError('切换摄像头失败：' + (error && error.message ? error.message : '未知错误'));
+      await refreshCameraList();
+    }
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible' && running) acquireWakeLock();
+  });
+
+  $('tokenForm').addEventListener('submit', function (event) {
+    event.preventDefault();
+    const value = $('tokenInput').value.trim();
+    if (!value) return;
+    try { localStorage.setItem(TOKEN_KEY, value); } catch (_) {}
+    location.hash = 'k=' + encodeURIComponent(value);
+    location.reload();
+  });
+
+  $('changeTokenBtn').addEventListener('click', function () {
+    try { localStorage.removeItem(TOKEN_KEY); } catch (_) {}
+    location.href = location.pathname;
+  });
+
+  token = readToken();
+  if (!token) {
+    $('gate').classList.add('show');
+  } else {
+    $('gate').classList.remove('show');
+  }
+
+  try {
+    const savedQuality = localStorage.getItem('tesla_pet_quality');
+    if (savedQuality && presets[savedQuality]) {
+      preset = presets[savedQuality];
+      $('qualitySelect').value = savedQuality;
+    }
+    const savedAudio = localStorage.getItem('tesla_pet_audio');
+    if (savedAudio === 'on' || savedAudio === 'off') {
+      audioEnabled = savedAudio === 'on';
+      $('audioSelect').value = savedAudio;
+    }
+  } catch (_) {}
+})();
+</script>
+</body>
+</html>

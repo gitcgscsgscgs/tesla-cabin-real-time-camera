@@ -1,0 +1,10 @@
+node_modules/
+app/.env
+app/node_modules/
+app/*.log
+*.log
+deploy/backup/
+public/.well-known
+public/.user.ini
+public/.htaccess
+.DS_Store

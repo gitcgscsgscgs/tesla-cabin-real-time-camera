@@ -1,0 +1,21 @@
+[Unit]
+Description=Tesla Pet Camera Relay
+After=network.target
+
+[Service]
+Type=simple
+User=www
+Group=www
+WorkingDirectory=__APP_DIR__
+Environment=NODE_ENV=production
+EnvironmentFile=__APP_DIR__/.env
+ExecStart=__NODE_BIN__ __APP_DIR__/server.js
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

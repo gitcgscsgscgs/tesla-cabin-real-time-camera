@@ -1,0 +1,660 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="icon" href="/favicon.ico">
+<meta name="robots" content="noindex, nofollow">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>Tesla 车内看护 · 观看端</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0b0d10;
+    --panel: #15191f;
+    --panel2: #1c222b;
+    --line: #2a3340;
+    --text: #eef3f8;
+    --muted: #9aa7b6;
+    --green: #35d07f;
+    --amber: #f2b84b;
+    --red: #ff6b6b;
+    --blue: #5aa9ff;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; min-height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif; }
+  body { min-height: 100vh; display: flex; flex-direction: column; }
+  .topbar { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--line); background: rgba(11,13,16,.96); position: sticky; top: 0; z-index: 5; }
+  .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .brand-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--green); box-shadow: 0 0 14px rgba(53,208,127,.8); flex: 0 0 auto; }
+  .brand h1 { margin: 0; font-size: 17px; font-weight: 650; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .brand small { display: block; color: var(--muted); font-size: 11px; margin-top: 2px; }
+  .link-btn { border: 1px solid var(--line); background: transparent; color: var(--muted); padding: 8px 11px; border-radius: 9px; font-size: 12px; cursor: pointer; }
+  main { flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 16px 18px 22px; max-width: 1100px; width: 100%; margin: 0 auto; }
+  .stage { position: relative; background: #000; border: 1px solid var(--line); border-radius: 16px; overflow: hidden; aspect-ratio: 4 / 3; max-height: 68vh; width: 100%; }
+  .stage.fullscreen { position: fixed; inset: 0; z-index: 30; border-radius: 0; border: 0; max-height: none; aspect-ratio: auto; height: 100vh; width: 100vw; }
+  #frame { width: 100%; height: 100%; object-fit: contain; display: none; background: #000; }
+  #frame.show { display: block; }
+  #rtcVideo { width: 100%; height: 100%; object-fit: contain; display: none; background: #000; }
+  #rtcVideo.show { display: block; }
+  .stage-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 24px; text-align: center; background: radial-gradient(circle at 50% 35%, #1a2330, #080a0d 70%); }
+  .stage-empty .cam { width: 58px; height: 58px; border-radius: 50%; border: 1px solid #344156; display: flex; align-items: center; justify-content: center; color: var(--blue); font-size: 27px; background: rgba(90,169,255,.08); }
+  .stage-empty h2 { margin: 4px 0 0; font-size: 19px; font-weight: 600; }
+  .stage-empty p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.6; max-width: 520px; }
+  .live-badge { position: absolute; top: 12px; left: 12px; display: inline-flex; align-items: center; gap: 7px; background: rgba(8,10,13,.72); border: 1px solid rgba(255,255,255,.12); padding: 6px 9px; border-radius: 999px; font-size: 12px; color: #dbe7f3; backdrop-filter: blur(8px); }
+  .live-badge.stale { color: #ffd99a; }
+  .pulse { width: 8px; height: 8px; border-radius: 50%; background: var(--green); box-shadow: 0 0 0 0 rgba(53,208,127,.7); animation: pulse 1.8s infinite; }
+  .live-badge.stale .pulse { background: var(--amber); animation: none; }
+  @keyframes pulse { 0% { box-shadow: 0 0 0 0 rgba(53,208,127,.55); } 70% { box-shadow: 0 0 0 9px rgba(53,208,127,0); } 100% { box-shadow: 0 0 0 0 rgba(53,208,127,0); } }
+  .exit-full { display: none; position: absolute; top: 12px; right: 12px; z-index: 2; border: 1px solid rgba(255,255,255,.2); background: rgba(8,10,13,.76); color: #fff; padding: 8px 11px; border-radius: 9px; font-size: 12px; cursor: pointer; }
+  .stage.fullscreen .exit-full { display: block; }
+  .controls { display: flex; flex-wrap: wrap; gap: 10px; }
+  .btn { border: 0; border-radius: 12px; padding: 13px 18px; font-size: 15px; font-weight: 650; cursor: pointer; color: #07100c; background: var(--green); min-height: 48px; transition: filter .15s; }
+  .btn:hover { filter: brightness(1.06); }
+  .btn.secondary { background: var(--panel2); color: var(--text); border: 1px solid var(--line); font-weight: 550; }
+  .status-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
+  .stat { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 10px 11px; min-width: 0; }
+  .stat .k { color: var(--muted); font-size: 10px; letter-spacing: .4px; text-transform: uppercase; margin-bottom: 5px; }
+  .stat .v { font-size: 14px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; display: flex; align-items: center; gap: 6px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: 0 0 auto; }
+  .dot.ok { background: var(--green); }
+  .dot.warn { background: var(--amber); }
+  .dot.err { background: var(--red); }
+  .hint { background: rgba(90,169,255,.07); border: 1px solid rgba(90,169,255,.18); border-radius: 12px; padding: 11px 13px; color: #b9c8d9; font-size: 12px; line-height: 1.65; }
+  .hint b { color: #dfeaf5; }
+  .gate { position: fixed; inset: 0; z-index: 20; display: none; align-items: center; justify-content: center; padding: 22px; background: rgba(6,8,11,.92); backdrop-filter: blur(10px); }
+  .gate.show { display: flex; }
+  .gate-card { width: 100%; max-width: 440px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 24px; box-shadow: 0 30px 80px rgba(0,0,0,.45); }
+  .gate-card h2 { margin: 0 0 8px; font-size: 20px; }
+  .gate-card p { margin: 0 0 16px; color: var(--muted); font-size: 13px; line-height: 1.65; }
+  .gate-card input { width: 100%; min-height: 46px; border-radius: 11px; border: 1px solid var(--line); background: #0f1318; color: var(--text); padding: 10px 12px; font-size: 15px; outline: none; letter-spacing: .4px; }
+  .gate-card input:focus { border-color: #4e6c91; }
+  .gate-card .btn { width: 100%; margin-top: 12px; }
+  @media (max-width: 720px) {
+    .status-grid { grid-template-columns: 1fr 1fr; }
+    .stage { aspect-ratio: 3 / 4; max-height: 64vh; }
+    .brand small { display: none; }
+  }
+</style>
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <span class="brand-dot"></span>
+    <div>
+      <h1>Tesla 车内看护 · 观看端</h1>
+      <small>远程查看车内摄像头 · 请仅用于自己的车辆</small>
+    </div>
+  </div>
+  <button class="link-btn" id="changeTokenBtn" type="button">更换口令</button>
+</header>
+
+<main>
+  <div class="stage" id="stage">
+    <img id="frame" alt="车内实时画面">
+    <video id="rtcVideo" playsinline autoplay muted></video>
+    <div class="stage-empty" id="stageEmpty">
+      <div class="cam">●</div>
+      <h2>等待车机端画面</h2>
+      <p>请先在车机浏览器打开车机端链接并开启摄像头。保持车机端页面在前台，再锁车离开。</p>
+    </div>
+    <div class="live-badge stale" id="liveBadge"><span class="pulse"></span><span id="liveText">等待画面</span></div>
+    <button class="exit-full" id="exitFullBtn" type="button">退出全屏</button>
+  </div>
+
+  <div class="controls">
+    <button class="btn" id="audioBtn" type="button">开启声音</button>
+    <button class="btn secondary" id="fullBtn" type="button">全屏观看</button>
+    <button class="btn secondary" id="reconnectBtn" type="button">重新连接</button>
+  </div>
+
+  <div class="status-grid">
+    <div class="stat"><div class="k">连接</div><div class="v"><span class="dot" id="connDot"></span><span id="connText">等待连接</span></div></div>
+    <div class="stat"><div class="k">车机端</div><div class="v"><span class="dot" id="carDot"></span><span id="carText">等待上线</span></div></div>
+    <div class="stat"><div class="k">声音</div><div class="v"><span class="dot" id="audioDot"></span><span id="audioText">未开启</span></div></div>
+    <div class="stat"><div class="k">视频</div><div class="v"><span class="dot" id="videoDot"></span><span id="ageText">尚未收到</span></div></div>
+  </div>
+
+  <div class="hint">
+    <b>提示：</b>手机浏览器通常需要点击上方“开启声音”才能播放车内声音。视频会优先使用 WebRTC 实时传输，失败时自动回退到快照。手机锁屏或切到其他应用后，画面和声音可能暂停；回到本页面会自动重连。
+  </div>
+</main>
+
+<div class="gate" id="gate">
+  <form class="gate-card" id="tokenForm" autocomplete="off">
+    <h2>输入访问口令</h2>
+    <p>口令只保存在本机浏览器。请使用创建者给你的完整链接打开，或在这里输入口令。</p>
+    <input id="tokenInput" type="password" inputmode="text" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="访问口令">
+    <button class="btn" type="submit">进入观看端</button>
+  </form>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  if (location.protocol !== 'https:') {
+    location.replace('https://' + location.host + location.pathname + location.search + location.hash);
+    return;
+  }
+
+  const TOKEN_KEY = 'tesla_pet_token';
+  const $ = (id) => document.getElementById(id);
+  const frame = $('frame');
+
+  let token = '';
+  let ws = null;
+  let reconnectTimer = null;
+  let retryCount = 0;
+  let lastFrameAt = 0;
+  let objectUrl = null;
+  let pendingBlob = null;
+  let decoding = false;
+  let ageTimer = null;
+  let audioCtx = null;
+  let audioGain = null;
+  let nextAudioTime = 0;
+  let audioEnabled = false;
+  let rtcPc = null;
+  let rtcRemoteStream = null;
+  let rtcRequested = false;
+  let rtcRequestTimer = null;
+  let rtcRetryTimer = null;
+  let rtcConnected = false;
+  let rtcHasRemote = false;
+  let rtcPendingCandidates = [];
+  let iceServers = [];
+  let iceServersPromise = null;
+  let carOnline = false;
+
+  function readToken() {
+    const fromHash = new URLSearchParams(location.hash.replace(/^#/, '')).get('k');
+    if (fromHash) {
+      try { localStorage.setItem(TOKEN_KEY, fromHash); } catch (_) {}
+      return fromHash.trim();
+    }
+    try { return (localStorage.getItem(TOKEN_KEY) || '').trim(); } catch (_) { return ''; }
+  }
+
+  function setConn(text, cls) {
+    $('connText').textContent = text;
+    $('connDot').className = 'dot' + (cls ? ' ' + cls : '');
+  }
+
+  function setCar(online) {
+    $('carText').textContent = online ? '在线' : '等待上线';
+    $('carDot').className = 'dot' + (online ? ' ok' : ' warn');
+  }
+
+  function setAudioStatus(on) {
+    $('audioText').textContent = on ? '已开启' : '未开启';
+    $('audioDot').className = 'dot' + (on ? ' ok' : '');
+  }
+
+  async function enableAudio() {
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) {
+      setAudioStatus(false);
+      return;
+    }
+    try {
+      if (navigator.audioSession) {
+        try { navigator.audioSession.type = 'playback'; } catch (_) {}
+      }
+      if (!audioCtx) {
+        audioCtx = new AudioCtor();
+        audioGain = audioCtx.createGain();
+        audioGain.gain.value = 0.9;
+        audioGain.connect(audioCtx.destination);
+      }
+      await audioCtx.resume();
+      audioEnabled = true;
+      nextAudioTime = 0;
+      $('audioBtn').textContent = '关闭声音';
+      setAudioStatus(true);
+    } catch (_) {
+      audioEnabled = false;
+      setAudioStatus(false);
+    }
+  }
+
+  function disableAudio() {
+    audioEnabled = false;
+    nextAudioTime = 0;
+    if (audioCtx) {
+      try { audioCtx.close(); } catch (_) {}
+      audioCtx = null;
+      audioGain = null;
+    }
+    $('audioBtn').textContent = '开启声音';
+    setAudioStatus(false);
+  }
+
+  function handleAudioMessage(message) {
+    if (!audioEnabled || !audioCtx) return;
+    const base64 = message.slice(1);
+    if (!base64) return;
+    let binary;
+    try {
+      binary = atob(base64);
+    } catch (_) {
+      return;
+    }
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    if (bytes.length < 2) return;
+    const samples = Math.floor(bytes.length / 2);
+    const view = new DataView(bytes.buffer);
+    try {
+      const buffer = audioCtx.createBuffer(1, samples, 16000);
+      const channel = buffer.getChannelData(0);
+      for (let i = 0; i < samples; i += 1) {
+        channel[i] = view.getInt16(i * 2, true) / 32768;
+      }
+      const source = audioCtx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(audioGain);
+      const now = audioCtx.currentTime;
+      if (!nextAudioTime || nextAudioTime < now + 0.03) nextAudioTime = now + 0.28;
+      if (nextAudioTime > now + 2) nextAudioTime = now + 0.25;
+      source.start(nextAudioTime);
+      nextAudioTime += buffer.duration;
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(function () {});
+    } catch (_) {}
+  }
+
+  function sendWSJson(payload) {
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    try { ws.send(JSON.stringify(payload)); } catch (_) {}
+  }
+
+  async function loadIceServers() {
+    if (iceServers.length) return;
+    if (!iceServersPromise) {
+      iceServersPromise = (async function () {
+        try {
+          const response = await fetch('/ice', {
+            method: 'GET',
+            headers: { 'X-Pet-Token': token },
+            cache: 'no-store'
+          });
+          if (!response.ok) throw new Error('HTTP ' + response.status);
+          const data = await response.json();
+          if (data && Array.isArray(data.iceServers) && data.iceServers.length) {
+            return data.iceServers;
+          }
+        } catch (_) {}
+        return [{ urls: 'stun:' + location.hostname + ':3478' }];
+      })();
+    }
+    try {
+      iceServers = await iceServersPromise;
+    } catch (_) {
+      iceServers = [{ urls: 'stun:' + location.hostname + ':3478' }];
+    }
+  }
+
+  function resetRtc() {
+    if (rtcRequestTimer) {
+      clearTimeout(rtcRequestTimer);
+      rtcRequestTimer = null;
+    }
+    if (rtcRetryTimer) {
+      clearTimeout(rtcRetryTimer);
+      rtcRetryTimer = null;
+    }
+    if (rtcPc) {
+      try {
+        rtcPc.onicecandidate = null;
+        rtcPc.ontrack = null;
+        rtcPc.onconnectionstatechange = null;
+        rtcPc.close();
+      } catch (_) {}
+      rtcPc = null;
+    }
+    rtcRemoteStream = null;
+    rtcRequested = false;
+    rtcConnected = false;
+    rtcHasRemote = false;
+    rtcPendingCandidates = [];
+    const video = $('rtcVideo');
+    if (video) {
+      try { video.srcObject = null; } catch (_) {}
+      video.classList.remove('show');
+    }
+    updateAge();
+  }
+
+  function scheduleRtcRetry() {
+    if (rtcRetryTimer) return;
+    rtcRetryTimer = setTimeout(function () {
+      rtcRetryTimer = null;
+      if (carOnline && !rtcPc) {
+        rtcRequested = false;
+        requestRtc();
+      }
+    }, 3000);
+  }
+
+  function requestRtc() {
+    if (!carOnline || rtcPc || rtcRequested) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) return;
+    rtcRequested = true;
+    sendWSJson({ type: 'rtc-request' });
+    if (rtcRequestTimer) clearTimeout(rtcRequestTimer);
+    rtcRequestTimer = setTimeout(function () {
+      rtcRequestTimer = null;
+      if (!rtcPc) {
+        rtcRequested = false;
+        requestRtc();
+      }
+    }, 8000);
+  }
+
+  function handleRtcIce(message) {
+    const candidate = message && message.candidate;
+    if (!candidate) return;
+    if (rtcPc && rtcHasRemote) {
+      rtcPc.addIceCandidate(candidate).catch(function () {});
+    } else {
+      rtcPendingCandidates.push(candidate);
+    }
+  }
+
+  async function handleRtcOffer(message) {
+    if (!message || !message.sdp) return;
+    const pending = rtcPendingCandidates.slice();
+    resetRtc();
+    rtcPendingCandidates = pending;
+    try {
+      await loadIceServers();
+      if (typeof RTCPeerConnection === 'undefined') throw new Error('WebRTC unsupported');
+      const pc = new RTCPeerConnection({ iceServers: iceServers });
+      rtcPc = pc;
+      rtcRemoteStream = new MediaStream();
+
+      pc.ontrack = function (event) {
+        if (!rtcRemoteStream) return;
+        rtcRemoteStream.addTrack(event.track);
+        const video = $('rtcVideo');
+        video.srcObject = rtcRemoteStream;
+        video.classList.add('show');
+        video.play().catch(function () {});
+        frame.classList.remove('show');
+        $('stageEmpty').style.display = 'none';
+      };
+
+      pc.onicecandidate = function (event) {
+        if (!event.candidate) return;
+        const candidate = event.candidate.toJSON ? event.candidate.toJSON() : event.candidate;
+        sendWSJson({ type: 'rtc-ice', candidate: candidate });
+      };
+
+      pc.onconnectionstatechange = function () {
+        if (pc.connectionState === 'connected') {
+          rtcConnected = true;
+          rtcRequested = true;
+          if (rtcRequestTimer) {
+            clearTimeout(rtcRequestTimer);
+            rtcRequestTimer = null;
+          }
+          $('rtcVideo').classList.add('show');
+          frame.classList.remove('show');
+          $('stageEmpty').style.display = 'none';
+          updateAge();
+        } else if (pc.connectionState === 'disconnected') {
+          rtcConnected = false;
+          $('rtcVideo').classList.remove('show');
+          updateAge();
+          setTimeout(function () {
+            if (rtcPc === pc && pc.connectionState !== 'connected') {
+              resetRtc();
+              scheduleRtcRetry();
+            }
+          }, 5000);
+        } else if (pc.connectionState === 'failed' || pc.connectionState === 'closed') {
+          resetRtc();
+          scheduleRtcRetry();
+        }
+      };
+
+      await pc.setRemoteDescription(message.sdp);
+      rtcHasRemote = true;
+      for (const candidate of rtcPendingCandidates) {
+        try { await pc.addIceCandidate(candidate); } catch (_) {}
+      }
+      rtcPendingCandidates = [];
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      sendWSJson({ type: 'rtc-answer', sdp: pc.localDescription });
+    } catch (_) {
+      resetRtc();
+      scheduleRtcRetry();
+    }
+  }
+
+  function setLive(isLive) {
+    const badge = $('liveBadge');
+    $('liveText').textContent = rtcConnected ? 'WebRTC 实时' : (isLive ? '实时画面' : '等待画面');
+    badge.className = 'live-badge' + ((isLive || rtcConnected) ? '' : ' stale');
+  }
+
+  function updateAge() {
+    if (rtcConnected) {
+      $('ageText').textContent = 'WebRTC';
+      $('videoDot').className = 'dot ok';
+      setLive(true);
+      return;
+    }
+    if (!lastFrameAt) {
+      $('ageText').textContent = '尚未收到';
+      $('videoDot').className = 'dot';
+      setLive(false);
+      return;
+    }
+    const seconds = Math.max(0, Math.floor((Date.now() - lastFrameAt) / 1000));
+    if (seconds < 5) {
+      $('ageText').textContent = '快照 刚刚';
+      $('videoDot').className = 'dot ok';
+      setLive(true);
+    } else if (seconds < 60) {
+      $('ageText').textContent = '快照 ' + seconds + ' 秒前';
+      $('videoDot').className = 'dot warn';
+      setLive(false);
+    } else {
+      $('ageText').textContent = '快照 ' + Math.floor(seconds / 60) + ' 分钟前';
+      $('videoDot').className = 'dot warn';
+      setLive(false);
+    }
+  }
+
+  function scheduleReconnect() {
+    if (reconnectTimer) return;
+    retryCount += 1;
+    const delay = Math.min(10000, 1000 * Math.pow(1.6, Math.min(retryCount, 6)));
+    reconnectTimer = setTimeout(function () {
+      reconnectTimer = null;
+      connectSocket();
+    }, delay);
+  }
+
+  function connectSocket() {
+    if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+
+    const proto = location.protocol === 'https:' ? 'wss' : 'ws';
+    const socket = new WebSocket(proto + '://' + location.host + '/ws?role=view', ['pet-v1', token]);
+    ws = socket;
+    socket.binaryType = 'arraybuffer';
+
+    socket.onopen = function () {
+      if (ws !== socket) return;
+      retryCount = 0;
+      setConn('已连接', 'ok');
+      if (!lastFrameAt) setCar(false);
+    };
+
+    socket.onmessage = function (event) {
+      if (ws !== socket) return;
+      if (typeof event.data === 'string') {
+        if (event.data.charAt(0) === 'A') {
+          handleAudioMessage(event.data);
+          return;
+        }
+        let message;
+        try { message = JSON.parse(event.data); } catch (_) { return; }
+        if (message.type === 'status') {
+          carOnline = Boolean(message.car);
+          setCar(carOnline);
+          if (carOnline) {
+            requestRtc();
+          } else {
+            resetRtc();
+          }
+        } else if (message.type === 'ready') {
+          carOnline = true;
+          setCar(true);
+          requestRtc();
+        } else if (message.type === 'rtc-offer') {
+          handleRtcOffer(message);
+        } else if (message.type === 'rtc-ice') {
+          handleRtcIce(message);
+        }
+        return;
+      }
+      queueFrame(event.data);
+    };
+
+    socket.onclose = function () {
+      if (ws !== socket) return;
+      ws = null;
+      carOnline = false;
+      setConn('已断开，重连中…', 'warn');
+      setCar(false);
+      resetRtc();
+      scheduleReconnect();
+    };
+
+    socket.onerror = function () {
+      if (ws !== socket) return;
+      setConn('连接失败', 'err');
+    };
+  }
+
+  function queueFrame(buffer) {
+    if (rtcConnected) return;
+    pendingBlob = new Blob([buffer], { type: 'image/jpeg' });
+    if (!decoding) displayNextFrame();
+  }
+
+  function displayNextFrame() {
+    if (!pendingBlob) {
+      decoding = false;
+      return;
+    }
+    decoding = true;
+    const blob = pendingBlob;
+    pendingBlob = null;
+    const url = URL.createObjectURL(blob);
+    const loader = new Image();
+    loader.onload = function () {
+      if (rtcConnected) {
+        URL.revokeObjectURL(url);
+        decoding = false;
+        if (pendingBlob) displayNextFrame();
+        return;
+      }
+      const old = objectUrl;
+      objectUrl = url;
+      frame.src = url;
+      frame.classList.add('show');
+      $('stageEmpty').style.display = 'none';
+      lastFrameAt = Date.now();
+      updateAge();
+      if (old) URL.revokeObjectURL(old);
+      decoding = false;
+      if (pendingBlob) displayNextFrame();
+    };
+    loader.onerror = function () {
+      URL.revokeObjectURL(url);
+      decoding = false;
+      if (pendingBlob) displayNextFrame();
+    };
+    loader.src = url;
+  }
+
+  function setFullscreen(on) {
+    $('stage').classList.toggle('fullscreen', on);
+    $('fullBtn').textContent = on ? '退出全屏' : '全屏观看';
+  }
+
+  $('audioBtn').addEventListener('click', function () {
+    if (audioEnabled) {
+      disableAudio();
+    } else {
+      enableAudio();
+    }
+  });
+
+  $('fullBtn').addEventListener('click', function () {
+    setFullscreen(!$('stage').classList.contains('fullscreen'));
+  });
+
+  $('exitFullBtn').addEventListener('click', function () {
+    setFullscreen(false);
+  });
+
+  $('reconnectBtn').addEventListener('click', function () {
+    if (reconnectTimer) {
+      clearTimeout(reconnectTimer);
+      reconnectTimer = null;
+    }
+    if (ws) {
+      const old = ws;
+      ws = null;
+      try { old.close(); } catch (_) {}
+    }
+    carOnline = false;
+    setCar(false);
+    resetRtc();
+    setConn('正在连接…', 'warn');
+    connectSocket();
+  });
+
+  $('tokenForm').addEventListener('submit', function (event) {
+    event.preventDefault();
+    const value = $('tokenInput').value.trim();
+    if (!value) return;
+    try { localStorage.setItem(TOKEN_KEY, value); } catch (_) {}
+    location.hash = 'k=' + encodeURIComponent(value);
+    location.reload();
+  });
+
+  $('changeTokenBtn').addEventListener('click', function () {
+    try { localStorage.removeItem(TOKEN_KEY); } catch (_) {}
+    location.href = location.pathname;
+  });
+
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'visible') {
+      if (audioEnabled && audioCtx && audioCtx.state === 'suspended') {
+        audioCtx.resume().catch(function () {});
+      }
+      if (rtcConnected) {
+        $('rtcVideo').play().catch(function () {});
+      }
+      if (!ws || ws.readyState === WebSocket.CLOSED) connectSocket();
+    }
+  });
+
+  token = readToken();
+  if (!token) {
+    $('gate').classList.add('show');
+  } else {
+    $('gate').classList.remove('show');
+    loadIceServers();
+    connectSocket();
+    ageTimer = setInterval(updateAge, 1000);
+    updateAge();
+  }
+})();
+</script>
+</body>
+</html>
