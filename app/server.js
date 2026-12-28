@@ -232,9 +232,19 @@ wss.on('connection', (ws) => {
   ws.on('message', (data, isBinary) => {
     if (role === 'view') {
       if (isBinary) return;
+      const text = Buffer.isBuffer(data) ? data.toString('utf8') : String(data);
+      if (text.charAt(0) === 'V') {
+        if (car.ws && car.ws.readyState === car.ws.OPEN) {
+          try {
+            car.ws.send(text);
+          } catch (_) {
+            // Drop the voice chunk if the car socket is gone.
+          }
+        }
+        return;
+      }
       let message;
       try {
-        const text = Buffer.isBuffer(data) ? data.toString('utf8') : String(data);
         message = JSON.parse(text);
       } catch (_) {
         return;

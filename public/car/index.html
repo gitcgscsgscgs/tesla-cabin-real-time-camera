@@ -112,6 +112,7 @@
   <div class="controls">
     <button class="btn" id="startBtn" type="button">开启摄像头并开始推流</button>
     <button class="btn secondary" id="reconnectBtn" type="button">重新连接</button>
+    <button class="btn secondary" id="voiceBtn" type="button">启用车内语音</button>
   </div>
 
   <div class="settings">
@@ -156,7 +157,7 @@
   </div>
 
   <div class="hint">
-    <b>使用提示：</b>进入本页面会自动尝试开启摄像头并推流；若没有自动开始，点击下方按钮并允许权限。车机开启宠物模式或露营模式后再离开；保持本页面在前台，不切换页面、不锁屏。车内声音会请求麦克风权限；如果“声音”显示“点击启用”，点一下页面即可恢复。不想采集可在上方关闭。如果画面只到主驾，先检查“摄像头”下拉框和“画面比例”；浏览器只提供裁剪流时网页无法软件开广角，只能换摄像头或外接广角摄像头。如果锁车后画面中断，说明车机挂起了浏览器。
+    <b>使用提示：</b>进入本页面会自动尝试开启摄像头并推流；若没有自动开始，点击下方按钮并允许权限。车机必须开启露营模式后再离开（宠物模式会挂起浏览器）；保持本页面在前台，不切换页面、不锁屏。没有观看端连接时页面每 5 分钟会自动刷新一次，有观看端时不会刷新。车内声音会请求麦克风权限；如果“声音”显示“点击启用”，点一下页面即可恢复；如果按钮显示“点击启用车内语音”，也点一下以允许播放手机语音。不想采集可在上方关闭。如果画面只到主驾，先检查“摄像头”下拉框和“画面比例”；浏览器只提供裁剪流时网页无法软件开广角，只能换摄像头或外接广角摄像头。如果锁车后画面中断，说明车机挂起了浏览器。
   </div>
 </main>
 
@@ -178,6 +179,7 @@
   }
 
   const TOKEN_KEY = 'tesla_pet_token';
+  const AUTO_REFRESH_MS = 5 * 60 * 1000;
   const $ = (id) => document.getElementById(id);
   const video = $('video');
   const canvas = document.createElement('canvas');
@@ -201,6 +203,9 @@
   let audioMuteGain = null;
   let audioActive = false;
   let audioEnabled = true;
+  let voiceContext = null;
+  let voiceGain = null;
+  let nextVoiceTime = 0;
   const AUDIO_SAMPLE_RATE = 16000;
   let running = false;
   let starting = false;
@@ -431,6 +436,102 @@
     }
   }
 
+  function updateVoiceButton() {
+    const button = $('voiceBtn');
+    if (!button) return;
+    if (!voiceContext) {
+      button.textContent = '启用车内语音';
+    } else if (voiceContext.state === 'running') {
+      button.textContent = '车内语音已启用';
+    } else {
+      button.textContent = '点击启用车内语音';
+    }
+  }
+
+  function ensureVoicePlayback() {
+    if (voiceContext && voiceContext.state !== 'closed') {
+      if (voiceContext.state === 'suspended') {
+        voiceContext.resume().then(updateVoiceButton).catch(updateVoiceButton);
+      }
+      updateVoiceButton();
+      return voiceContext;
+    }
+    voiceContext = null;
+    voiceGain = null;
+    const AudioCtor = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtor) {
+      updateVoiceButton();
+      return null;
+    }
+    try {
+      try {
+        voiceContext = new AudioCtor({ sampleRate: AUDIO_SAMPLE_RATE });
+      } catch (_) {
+        voiceContext = new AudioCtor();
+      }
+      voiceGain = voiceContext.createGain();
+      voiceGain.gain.value = 1.0;
+      voiceGain.connect(voiceContext.destination);
+      const resumePromise = voiceContext.resume();
+      if (resumePromise && resumePromise.then) {
+        resumePromise.then(updateVoiceButton).catch(updateVoiceButton);
+      }
+    } catch (_) {
+      voiceContext = null;
+      voiceGain = null;
+    }
+    updateVoiceButton();
+    return voiceContext;
+  }
+
+  function stopVoicePlayback() {
+    if (voiceContext) {
+      try { voiceContext.close(); } catch (_) {}
+      voiceContext = null;
+      voiceGain = null;
+    }
+    nextVoiceTime = 0;
+    updateVoiceButton();
+  }
+
+  function handleVoiceMessage(message) {
+    const context = ensureVoicePlayback();
+    if (!context) return;
+    if (context.state !== 'running') {
+      context.resume().then(updateVoiceButton).catch(updateVoiceButton);
+      return;
+    }
+    const base64 = message.slice(1);
+    if (!base64) return;
+    let binary;
+    try {
+      binary = atob(base64);
+    } catch (_) {
+      return;
+    }
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+    if (bytes.length < 2) return;
+    const samples = Math.floor(bytes.length / 2);
+    const view = new DataView(bytes.buffer);
+    try {
+      const buffer = context.createBuffer(1, samples, 16000);
+      const channel = buffer.getChannelData(0);
+      for (let i = 0; i < samples; i += 1) {
+        channel[i] = view.getInt16(i * 2, true) / 32768;
+      }
+      const source = context.createBufferSource();
+      source.buffer = buffer;
+      source.connect(voiceGain);
+      const now = context.currentTime;
+      if (!nextVoiceTime || nextVoiceTime < now + 0.03) nextVoiceTime = now + 0.25;
+      if (nextVoiceTime > now + 2) nextVoiceTime = now + 0.2;
+      source.start(nextVoiceTime);
+      nextVoiceTime += buffer.duration;
+      updateVoiceButton();
+    } catch (_) {}
+  }
+
   function scheduleReconnect() {
     if (!running || reconnectTimer) return;
     retryCount += 1;
@@ -459,6 +560,10 @@
 
     socket.onmessage = function (event) {
       if (ws !== socket || typeof event.data !== 'string') return;
+      if (event.data.charAt(0) === 'V') {
+        handleVoiceMessage(event.data);
+        return;
+      }
       let message;
       try { message = JSON.parse(event.data); } catch (_) { return; }
       if (message.type === 'ready' || message.type === 'viewers') {
@@ -889,6 +994,7 @@
     $('startBtn').textContent = '停止推流';
     await acquireWakeLock();
     await loadIceServers();
+    ensureVoicePlayback();
     connectSocket();
     if (statsTimer) clearInterval(statsTimer);
     statsTimer = setInterval(updateStats, 1000);
@@ -910,6 +1016,7 @@
     closeAllRtcPeers();
     disconnectSocket();
     stopAudio();
+    stopVoicePlayback();
     stopCameraTracks();
     video.srcObject = null;
     $('stageEmpty').style.display = 'flex';
@@ -938,6 +1045,13 @@
   $('reconnectBtn').addEventListener('click', function () {
     if (!running) return;
     connectSocket();
+  });
+
+  $('voiceBtn').addEventListener('click', function () {
+    ensureVoicePlayback();
+    if (voiceContext && voiceContext.state === 'suspended') {
+      voiceContext.resume().then(updateVoiceButton).catch(updateVoiceButton);
+    }
   });
 
   $('qualitySelect').addEventListener('change', function (event) {
@@ -987,12 +1101,18 @@
     if (audioEnabled && audioContext && audioContext.state === 'suspended') {
       audioContext.resume().catch(function () {});
     }
+    if (voiceContext && voiceContext.state === 'suspended') {
+      voiceContext.resume().then(updateVoiceButton).catch(updateVoiceButton);
+    }
   });
 
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible') {
       if (audioEnabled && audioContext && audioContext.state === 'suspended') {
         audioContext.resume().catch(function () {});
+      }
+      if (voiceContext && voiceContext.state === 'suspended') {
+        voiceContext.resume().then(updateVoiceButton).catch(updateVoiceButton);
       }
       if (running) acquireWakeLock();
     }
@@ -1041,6 +1161,11 @@
     setTimeout(function () {
       if (!running && !starting) startStreaming();
     }, 500);
+    setInterval(function () {
+      if (document.visibilityState !== 'visible') return;
+      if (viewerCount > 0 || rtcActive) return;
+      location.reload();
+    }, AUTO_REFRESH_MS);
   }
 })();
 </script>
