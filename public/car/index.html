@@ -221,6 +221,7 @@
   let statsLastAt = 0;
   let statsLastFrames = 0;
   let wakeLock = null;
+  let lastWakeAttempt = 0;
   let selectedDeviceId = '';
   let currentDeviceId = '';
   let iceServers = [];
@@ -313,6 +314,11 @@
       audioStream = null;
     }
     if (audioContext) {
+      if (voiceContext === audioContext) {
+        voiceContext = null;
+        voiceGain = null;
+        updateVoiceButton();
+      }
       try { audioContext.close(); } catch (_) {}
       audioContext = null;
     }
@@ -432,6 +438,7 @@
       }).catch(function () {
         if (audioActive && audioContext === context) setAudio('点击启用', 'warn');
       });
+      ensureVoicePlayback();
     } catch (error) {
       stopAudio();
       setAudio('开启失败', 'err');
@@ -452,6 +459,29 @@
   }
 
   function ensureVoicePlayback() {
+    if (audioContext && audioContext.state !== 'closed') {
+      if (voiceContext !== audioContext) {
+        if (voiceContext) {
+          try { voiceContext.close(); } catch (_) {}
+        }
+        voiceContext = audioContext;
+        try {
+          voiceGain = audioContext.createGain();
+          voiceGain.gain.value = 1.0;
+          voiceGain.connect(audioContext.destination);
+        } catch (_) {
+          voiceContext = null;
+          voiceGain = null;
+          updateVoiceButton();
+          return null;
+        }
+      }
+      if (audioContext.state === 'suspended') {
+        audioContext.resume().then(updateVoiceButton).catch(updateVoiceButton);
+      }
+      updateVoiceButton();
+      return audioContext;
+    }
     if (voiceContext && voiceContext.state !== 'closed') {
       if (voiceContext.state === 'suspended') {
         voiceContext.resume().then(updateVoiceButton).catch(updateVoiceButton);
@@ -489,7 +519,9 @@
 
   function stopVoicePlayback() {
     if (voiceContext) {
-      try { voiceContext.close(); } catch (_) {}
+      if (voiceContext !== audioContext) {
+        try { voiceContext.close(); } catch (_) {}
+      }
       voiceContext = null;
       voiceGain = null;
     }
@@ -498,6 +530,7 @@
   }
 
   function handleVoiceMessage(message) {
+    if (running && !wakeLock) acquireWakeLock();
     const context = ensureVoicePlayback();
     if (!context) return;
     if (context.state !== 'running') {
@@ -680,10 +713,14 @@
       setWake('浏览器不支持');
       return;
     }
+    const now = Date.now();
+    if (now - lastWakeAttempt < 15000) return;
+    lastWakeAttempt = now;
     try {
       wakeLock = await navigator.wakeLock.request('screen');
       setWake('已保持');
       wakeLock.addEventListener('release', function () {
+        wakeLock = null;
         if (running) setWake('已释放');
       });
     } catch (_) {
@@ -1036,7 +1073,6 @@
     $('startBtn').textContent = '停止推流';
     await acquireWakeLock();
     await loadIceServers();
-    ensureVoicePlayback();
     connectSocket();
     if (statsTimer) clearInterval(statsTimer);
     statsTimer = setInterval(updateStats, 1000);
