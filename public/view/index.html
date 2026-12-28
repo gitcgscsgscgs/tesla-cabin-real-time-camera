@@ -199,7 +199,7 @@
     try {
       navigator.audioSession.type = type;
     } catch (_) {
-      if (type === 'playAndRecord') {
+      if (type === 'play-and-record') {
         try { navigator.audioSession.type = 'auto'; } catch (_) {}
       }
     }
@@ -234,7 +234,7 @@
     }
     try {
       if (!audioCtx) {
-        setAudioSessionType(talking ? 'playAndRecord' : 'playback');
+        setAudioSessionType(talking ? 'play-and-record' : 'playback');
         audioCtx = new AudioCtor();
         audioGain = audioCtx.createGain();
         audioGain.gain.value = 0.9;
@@ -391,7 +391,7 @@
     }
     talkStarting = true;
     setTalkButton();
-    setAudioSessionType('playAndRecord');
+    setAudioSessionType('play-and-record');
     try {
       try {
         talkStream = await navigator.mediaDevices.getUserMedia({
