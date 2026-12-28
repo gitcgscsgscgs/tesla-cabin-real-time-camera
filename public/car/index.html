@@ -113,6 +113,7 @@
     <button class="btn" id="startBtn" type="button">开启摄像头并开始推流</button>
     <button class="btn secondary" id="reconnectBtn" type="button">重新连接</button>
     <button class="btn secondary" id="voiceBtn" type="button">启用车内语音</button>
+    <button class="btn secondary" id="voiceTestBtn" type="button">测试车内语音</button>
   </div>
 
   <div class="settings">
@@ -147,6 +148,7 @@
   </div>
 
   <div class="camera-info" id="cameraInfo">摄像头能力：等待开启</div>
+  <div class="camera-info" id="voiceInfo">手机语音：等待车机连接</div>
 
   <div class="status-grid">
     <div class="stat"><div class="k">连接</div><div class="v"><span class="dot" id="connDot"></span><span id="connText">等待开启</span></div></div>
@@ -206,6 +208,7 @@
   let voiceContext = null;
   let voiceGain = null;
   let nextVoiceTime = 0;
+  let receivedVoiceChunks = 0;
   const AUDIO_SAMPLE_RATE = 16000;
   let running = false;
   let starting = false;
@@ -392,9 +395,9 @@
       if (!AudioCtor) throw new Error('当前浏览器不支持音频采集');
       let context;
       try {
-        context = new AudioCtor({ sampleRate: AUDIO_SAMPLE_RATE });
-      } catch (_) {
         context = new AudioCtor();
+      } catch (_) {
+        throw new Error('无法创建音频上下文');
       }
       audioContext = context;
 
@@ -498,9 +501,9 @@
     }
     try {
       try {
-        voiceContext = new AudioCtor({ sampleRate: AUDIO_SAMPLE_RATE });
-      } catch (_) {
         voiceContext = new AudioCtor();
+      } catch (_) {
+        throw new Error('无法创建音频上下文');
       }
       voiceGain = voiceContext.createGain();
       voiceGain.gain.value = 1.0;
@@ -531,6 +534,8 @@
 
   function handleVoiceMessage(message) {
     if (running && !wakeLock) acquireWakeLock();
+    receivedVoiceChunks += 1;
+    if ($('voiceInfo')) $('voiceInfo').textContent = '手机语音：已收到 ' + receivedVoiceChunks + ' 段';
     const context = ensureVoicePlayback();
     if (!context) return;
     if (context.state !== 'running') {
@@ -1045,6 +1050,8 @@
     }
 
     running = true;
+    receivedVoiceChunks = 0;
+    if ($('voiceInfo')) $('voiceInfo').textContent = '手机语音：等待手机说话';
     autoRetryCount = 0;
     if (autoRetryTimer) {
       clearTimeout(autoRetryTimer);
@@ -1133,6 +1140,32 @@
     ensureVoicePlayback();
     if (voiceContext && voiceContext.state === 'suspended') {
       voiceContext.resume().then(updateVoiceButton).catch(updateVoiceButton);
+    }
+  });
+
+  $('voiceTestBtn').addEventListener('click', async function () {
+    const context = ensureVoicePlayback();
+    if (!context) {
+      showError('无法创建音频上下文');
+      return;
+    }
+    try {
+      await context.resume();
+      const oscillator = context.createOscillator();
+      const gain = context.createGain();
+      gain.gain.value = 0.2;
+      oscillator.frequency.value = 660;
+      oscillator.connect(gain);
+      gain.connect(voiceGain || context.destination);
+      const now = context.currentTime;
+      oscillator.start(now);
+      oscillator.stop(now + 0.8);
+      if ($('voiceInfo')) $('voiceInfo').textContent = '手机语音：测试音已播放（660Hz）';
+      setTimeout(function () {
+        if ($('voiceInfo')) $('voiceInfo').textContent = '手机语音：已收到 ' + receivedVoiceChunks + ' 段';
+      }, 1000);
+    } catch (error) {
+      showError('播放测试音失败：' + (error && error.message ? error.message : '未知错误'));
     }
   });
 
