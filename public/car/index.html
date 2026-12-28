@@ -226,6 +226,9 @@
   let iceServers = [];
   let rtcPeers = new Map();
   let rtcActive = false;
+  let autoRetryCount = 0;
+  let autoRetryTimer = null;
+  let autoReloadPending = false;
 
   function readToken() {
     const fromHash = new URLSearchParams(location.hash.replace(/^#/, '')).get('k');
@@ -693,28 +696,39 @@
       throw new Error('当前浏览器不支持摄像头接口，请使用最新版车机浏览器');
     }
 
-    const videoConstraints = {};
-    if (deviceId) videoConstraints.deviceId = { exact: deviceId };
+    const aspectConstraints = {};
     if (aspectMode === 'wide') {
-      videoConstraints.width = { ideal: 1920 };
-      videoConstraints.height = { ideal: 1080 };
+      aspectConstraints.width = { ideal: 1920 };
+      aspectConstraints.height = { ideal: 1080 };
     } else if (aspectMode === 'standard') {
-      videoConstraints.width = { ideal: 1280 };
-      videoConstraints.height = { ideal: 960 };
+      aspectConstraints.width = { ideal: 1280 };
+      aspectConstraints.height = { ideal: 960 };
     }
 
-    try {
-      return await navigator.mediaDevices.getUserMedia({ audio: false, video: videoConstraints });
-    } catch (firstError) {
-      if (!deviceId) {
-        try {
-          return await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
-        } catch (_) {
-          throw firstError;
-        }
+    const attempts = [];
+    if (deviceId) {
+      if (Object.keys(aspectConstraints).length) {
+        attempts.push(Object.assign({ deviceId: { exact: deviceId } }, aspectConstraints));
       }
-      throw firstError;
+      attempts.push({ deviceId: { exact: deviceId } });
     }
+    if (Object.keys(aspectConstraints).length) {
+      attempts.push(Object.assign({}, aspectConstraints));
+    }
+    attempts.push(true);
+
+    let lastError = null;
+    for (const attempt of attempts) {
+      try {
+        return await navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: attempt === true ? true : attempt
+        });
+      } catch (error) {
+        lastError = error;
+      }
+    }
+    throw lastError || new Error('没有找到可用的摄像头');
   }
 
   function updateCameraInfo(nextStream) {
@@ -932,8 +946,15 @@
     }
   }
 
-  async function startStreaming() {
+  async function startStreaming(isAutoRetry) {
     if (running || starting) return;
+    if (!isAutoRetry) {
+      if (autoRetryTimer) {
+        clearTimeout(autoRetryTimer);
+        autoRetryTimer = null;
+      }
+      autoRetryCount = 0;
+    }
     starting = true;
     clearError();
     $('startBtn').disabled = true;
@@ -956,21 +977,42 @@
       let message = '无法打开摄像头：' + (error && error.message ? error.message : '未知错误');
       if (name === 'NotAllowedError' || name === 'SecurityError') {
         message = '摄像头未能自动开启（可能被浏览器要求手动授权）。请点击下方按钮并允许摄像头权限。';
-      } else if (name === 'NotFoundError' || name === 'OverconstrainedError') {
-        message = '没有找到可用的车内摄像头。';
+      } else if (name === 'NotFoundError') {
+        message = '没有找到可用的车内摄像头。请确认车辆处于驻车状态，且摄像头没有被其他页面占用。';
+      } else if (name === 'OverconstrainedError') {
+        message = '摄像头不支持当前画面比例，请把“画面比例”切回“原始”后重试。';
       } else if (name === 'NotReadableError') {
         message = '摄像头被占用或无法读取，请关闭其他使用摄像头的页面后重试。';
+      }
+      stopCameraTracks();
+      starting = false;
+      const retryable = isAutoRetry && (name === 'NotFoundError' || name === 'NotReadableError' || name === 'OverconstrainedError' || name === 'AbortError');
+      if (retryable && autoRetryCount < 2) {
+        autoRetryCount += 1;
+        showError(message);
+        setConn('摄像头未就绪，正在重试…', 'warn');
+        $('startBtn').disabled = true;
+        $('startBtn').textContent = '正在重试摄像头…';
+        if (autoRetryTimer) clearTimeout(autoRetryTimer);
+        autoRetryTimer = setTimeout(function () {
+          autoRetryTimer = null;
+          if (!running && !starting) startStreaming(true);
+        }, 3000);
+        return;
       }
       showError(message);
       setConn('摄像头未开启', 'err');
       $('startBtn').disabled = false;
       $('startBtn').textContent = '开启摄像头并开始推流';
-      stopCameraTracks();
-      starting = false;
       return;
     }
 
     running = true;
+    autoRetryCount = 0;
+    if (autoRetryTimer) {
+      clearTimeout(autoRetryTimer);
+      autoRetryTimer = null;
+    }
     closeAllRtcPeers();
     rtcActive = false;
     bytesSent = 0;
@@ -1005,6 +1047,10 @@
   function stopStreaming() {
     running = false;
     starting = false;
+    if (autoRetryTimer) {
+      clearTimeout(autoRetryTimer);
+      autoRetryTimer = null;
+    }
     if (frameTimer) {
       clearTimeout(frameTimer);
       frameTimer = null;
@@ -1038,7 +1084,7 @@
     if (running) {
       stopStreaming();
     } else {
-      startStreaming();
+      startStreaming(false);
     }
   });
 
@@ -1159,12 +1205,17 @@
 
   if (token) {
     setTimeout(function () {
-      if (!running && !starting) startStreaming();
+      if (!running && !starting) startStreaming(true);
     }, 500);
     setInterval(function () {
+      if (autoReloadPending) return;
       if (document.visibilityState !== 'visible') return;
       if (viewerCount > 0 || rtcActive) return;
-      location.reload();
+      autoReloadPending = true;
+      stopStreaming();
+      setTimeout(function () {
+        location.reload();
+      }, 2000);
     }, AUTO_REFRESH_MS);
   }
 })();
