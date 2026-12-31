@@ -159,7 +159,7 @@
   </div>
 
   <div class="hint">
-    <b>使用提示：</b>进入本页面会自动尝试开启摄像头并推流；若没有自动开始，点击下方按钮并允许权限。车机必须开启露营模式后再离开（宠物模式会挂起浏览器）；保持本页面在前台，不切换页面、不锁屏。没有观看端连接时页面每 5 分钟会自动刷新一次，有观看端时不会刷新。车内声音会请求麦克风权限；如果“声音”显示“点击启用”，点一下页面即可恢复；如果按钮显示“点击启用车内语音”，也点一下以允许播放手机语音。不想采集可在上方关闭。如果画面只到主驾，先检查“摄像头”下拉框和“画面比例”；浏览器只提供裁剪流时网页无法软件开广角，只能换摄像头或外接广角摄像头。如果锁车后画面中断，说明车机挂起了浏览器。
+    <b>使用提示：</b>进入本页面会自动尝试开启摄像头并推流；若没有自动开始，点击下方按钮并允许权限。车机必须开启露营模式后再离开（宠物模式会挂起浏览器）；保持本页面在前台，不切换页面、不锁屏。摄像头未开启且没有观看端连接时页面每 5 分钟自动刷新一次；摄像头正常运行时不会刷新。车内声音会请求麦克风权限；如果“声音”显示“点击启用”，点一下页面即可恢复；如果按钮显示“点击启用车内语音”，也点一下以允许播放手机语音。不想采集可在上方关闭。如果画面只到主驾，先检查“摄像头”下拉框和“画面比例”；浏览器只提供裁剪流时网页无法软件开广角，只能换摄像头或外接广角摄像头。如果锁车后画面中断，说明车机挂起了浏览器。
   </div>
 </main>
 
@@ -1028,6 +1028,7 @@
       }
       stopCameraTracks();
       starting = false;
+      try { await refreshCameraList(); } catch (_) {}
       const retryable = isAutoRetry && (name === 'NotFoundError' || name === 'NotReadableError' || name === 'OverconstrainedError' || name === 'AbortError');
       if (retryable && autoRetryCount < 2) {
         autoRetryCount += 1;
@@ -1279,6 +1280,7 @@
     setInterval(function () {
       if (autoReloadPending) return;
       if (document.visibilityState !== 'visible') return;
+      if (running || starting) return;
       if (viewerCount > 0 || rtcActive) return;
       autoReloadPending = true;
       stopStreaming();
